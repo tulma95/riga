@@ -123,7 +123,7 @@ def check_zle(tmp):
 
     try:
         drain(0.15)
-        send("PS1='TEST> '; _riga_test_path() { PATH=\"/tmp/riga path%:$PATH\"; }; zle -N _riga_test_path; bindkey '^Xp' _riga_test_path; alias claude-review='claude --token alias-secret' 'bad name'=x; riga_test_fn() { : function-secret; }; source " + shlex.quote(str(ROOT / "shell/riga.zsh")) + "\n")
+        send("PS1='TEST> '; _riga_test_path() { PATH=\"/tmp/riga path%:$PATH\"; }; zle -N _riga_test_path; bindkey '^Xp' _riga_test_path; autoload -Uz up-line-or-beginning-search; zle -N up-line-or-beginning-search; bindkey '^Xu' up-line-or-beginning-search; alias claude-review='claude --token alias-secret' 'bad name'=x; riga_test_fn() { : function-secret; }; source " + shlex.quote(str(ROOT / "shell/riga.zsh")) + "\n")
         assert expect("K") == ["K", "^N", "^P", "^I", "^G"]
         # Alias and function names, never their values or bodies, come before the first state.
         names = expect("N")
@@ -221,6 +221,19 @@ def check_zle(tmp):
         state(command, len(command))
         drain(0.3)
         assert not ai_marker.exists(), "AI suggestion executed"
+        # A reply between presses must not restart a repeated history search.
+        send("\x15echo older\n")
+        expect("E")
+        send("\x15echo newer\n")
+        expect("E")
+        state("")
+        send("\x18u")
+        newer = state("echo newer")
+        reply(f"P\t{newer[3]}\t0")
+        send("\x18u")
+        state("echo older")
+        send("\x15")
+        state("")
         # Plugins that wrap every widget call builtins as `.name`, so none of ours may be builtin.
         builtins = tmp / "builtin-widgets"
         send("\x15print -r -- ${(M)${(k)widgets[(R)builtin]}:#riga-*} > " + shlex.quote(str(builtins)) + "\n")

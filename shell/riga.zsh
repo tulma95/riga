@@ -71,7 +71,9 @@ _riga_connect() {
   _RIGA_FD=$REPLY
   # One short helper at connection time; no subprocesses on input changes.
   "$RIGA_BIN" nonblock "$_RIGA_FD" 2>/dev/null || { _riga_disconnect; return 1; }
-  zle -F -w "$_RIGA_FD" riga-read
+  # A plain handler, not a widget, so replies never change LASTWIDGET and
+  # repeated searches like up-line-or-beginning-search keep going.
+  zle -F "$_RIGA_FD" _riga_read
   # The popup footer shows these bindings.
   local REPLY k keys=K
   for k in "$RIGA_KEY_NEXT" "$RIGA_KEY_PREV" "$RIGA_KEY_ACCEPT" "$RIGA_KEY_DISMISS"; do
@@ -131,15 +133,17 @@ _riga_reply() {
   emulate -L zsh
   local -a fields
   fields=("${(@ps:\t:)1}")
-  (( _RIGA_EDITING )) || return 0
-  [[ ${fields[2]-} == $_RIGA_REV && $BUFFER == $_RIGA_BUFFER && $CURSOR == $_RIGA_CURSOR && $PWD == $_RIGA_PWD && $PATH == $_RIGA_PATH ]] || return 0
+  (( _RIGA_EDITING )) && [[ ${fields[2]-} == $_RIGA_REV && $PWD == $_RIGA_PWD && $PATH == $_RIGA_PATH ]] || return 0
   case ${fields[1]-} in
     P)
+      # Runs outside ZLE widgets, so BUFFER is unset here; _riga_key republishes
+      # before acting, which clears visibility for a changed buffer.
       [[ ${fields[3]-} == <-> ]] || return 0
       _RIGA_VISIBLE=$(( fields[3] > 0 ))
       (( _RIGA_VISIBLE )) || _RIGA_PICKED=0
       ;;
     I)
+      [[ $BUFFER == $_RIGA_BUFFER && $CURSOR == $_RIGA_CURSOR ]] || return 0
       [[ ${fields[3]-} == <-> && ${fields[4]-} == <-> && ${#fields} == 5 ]] || return 0
       local -i start=${fields[3]} end=${fields[4]}
       (( start <= end && end <= ${#BUFFER} )) || return 0
@@ -168,7 +172,8 @@ _riga_read() {
   while [[ $_RIGA_RX == *$'\n'* ]]; do
     line=${_RIGA_RX%%$'\n'*}
     _RIGA_RX=${_RIGA_RX#*$'\n'}
-    _riga_reply "$line"
+    # Only insertions edit the line, so only they run as a widget.
+    if [[ $line == I$'\t'* ]]; then zle riga-reply -- "$line"; else _riga_reply "$line"; fi
   done
 }
 _riga_key() {
@@ -231,7 +236,7 @@ riga-unload() {
   done
   unset _RIGA_LOADED
 }
-zle -N riga-read _riga_read
+zle -N riga-reply _riga_reply
 add-zle-hook-widget line-init _riga_line_init
 add-zle-hook-widget line-pre-redraw _riga_publish
 add-zle-hook-widget line-finish _riga_line_finish
