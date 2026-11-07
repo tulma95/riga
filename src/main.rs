@@ -626,10 +626,22 @@ mod tests {
             start: 4,
             end,
         };
-        assert_eq!(accepted_text(&item("command", "checkout", 6), "git ch"), "checkout ");
-        assert_eq!(accepted_text(&item("command", "checkout", 6), "git ch | x"), "checkout");
-        assert_eq!(accepted_text(&item("directory", "src/", 5), "ls sr"), "src/");
-        assert_eq!(accepted_text(&item("flag", "--format=", 6), "x --fo"), "--format=");
+        assert_eq!(
+            accepted_text(&item("command", "checkout", 6), "git ch"),
+            "checkout "
+        );
+        assert_eq!(
+            accepted_text(&item("command", "checkout", 6), "git ch | x"),
+            "checkout"
+        );
+        assert_eq!(
+            accepted_text(&item("directory", "src/", 5), "ls sr"),
+            "src/"
+        );
+        assert_eq!(
+            accepted_text(&item("flag", "--format=", 6), "x --fo"),
+            "--format="
+        );
         assert_eq!(accepted_text(&item("ai", "ls -la", 6), "# list"), "ls -la");
     }
     fn state(session: &str, revision: u64) -> State {

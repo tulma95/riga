@@ -157,7 +157,8 @@ fn work(
             if s.cache.len() >= MAX_CACHED {
                 s.cache.pop_front();
             }
-            s.cache.push_back((prompt.clone(), commands, Instant::now()));
+            s.cache
+                .push_back((prompt.clone(), commands, Instant::now()));
         }
         if let Some(notify) = notify {
             notify(&Ai::key(&prompt));
@@ -384,15 +385,26 @@ mod tests {
         ai.on_update(move |k| tx.send(k.clone()).unwrap());
         assert!(ai.get("p").is_none());
         rx.recv_timeout(Duration::from_secs(10)).unwrap();
-        assert_eq!(ai.get("p"), Some(None), "failure cached within the retry window");
+        assert_eq!(
+            ai.get("p"),
+            Some(None),
+            "failure cached within the retry window"
+        );
         assert!(!ai.pending("p"));
         assert_eq!(*calls.lock().unwrap(), 1);
         ai.retry = Duration::ZERO;
         assert!(ai.pending("p"));
-        assert!(ai.get("p").is_none(), "an expired failure schedules a new run");
+        assert!(
+            ai.get("p").is_none(),
+            "an expired failure schedules a new run"
+        );
         rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(ai.get("p").unwrap().unwrap()[0].command, "ls");
         assert_eq!(*calls.lock().unwrap(), 2);
-        assert_eq!(ai.shared.lock().unwrap().cache.len(), 1, "replaced, not duplicated");
+        assert_eq!(
+            ai.shared.lock().unwrap().cache.len(),
+            1,
+            "replaced, not duplicated"
+        );
     }
 }
