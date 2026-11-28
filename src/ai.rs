@@ -15,6 +15,7 @@ pub const KEY: &str = "riga-ai";
 const DEBOUNCE: Duration = Duration::from_millis(400);
 const TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_CACHED: usize = 32;
+const RETRY: Duration = Duration::from_secs(30);
 const MAX_COMMANDS: usize = 3;
 const MAX_EXPLANATION: usize = 60;
 const INSTRUCTIONS: &str = "You turn a request into commands for zsh on macOS. macOS uses BSD \
@@ -42,10 +43,11 @@ pub fn prompt(request: &str, directory: &str, tools: &[String]) -> String {
 }
 type Backend = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 type Notify = Arc<dyn Fn(&background::Key) + Send + Sync>;
+type Cached = (String, Option<Vec<Command>>, Instant);
 #[derive(Default)]
 struct Shared {
-    /// `None`: the model didn't answer (unavailable, failed or timed out).
-    cache: VecDeque<(String, Option<Vec<Command>>)>,
+    /// `None`: the model didn't answer (unavailable, failed or timed out); retried after `retry`.
+    cache: VecDeque<Cached>,
     /// The newest uncached prompt and when it was last requested.
     latest: Option<(String, Instant)>,
     running: Option<String>,
@@ -56,6 +58,7 @@ pub struct Ai {
     shared: Arc<Mutex<Shared>>,
     backend: Backend,
     notify: Option<Notify>,
+    retry: Duration,
 }
 impl Default for Ai {
     fn default() -> Self {
@@ -69,6 +72,7 @@ impl Ai {
             shared: Arc::default(),
             backend: Arc::new(backend),
             notify: None,
+            retry: RETRY,
         }
     }
     pub fn on_update(&mut self, f: impl Fn(&background::Key) + Send + Sync + 'static) {
@@ -81,7 +85,7 @@ impl Ai {
     /// scheduling a run. Never waits.
     pub fn get(&self, prompt: &str) -> Option<Option<Vec<Command>>> {
         let mut s = self.shared.lock().unwrap();
-        if let Some((_, commands)) = s.cache.iter().find(|(p, _)| p == prompt) {
+        if let Some((_, commands, _)) = self.cached(&s, prompt) {
             return Some(commands.clone());
         }
         if !s.wanted.iter().any(|p| p == prompt) {
@@ -104,8 +108,13 @@ impl Ai {
     }
     /// Whether `prompt` has no result yet (it may never get one if a newer prompt replaced it).
     pub fn pending(&self, prompt: &str) -> bool {
-        let s = self.shared.lock().unwrap();
-        !s.cache.iter().any(|(p, _)| p == prompt)
+        self.cached(&self.shared.lock().unwrap(), prompt).is_none()
+    }
+    /// An answer, or a failure younger than `retry`; older failures count as uncached.
+    fn cached<'a>(&self, s: &'a Shared, prompt: &str) -> Option<&'a Cached> {
+        s.cache
+            .iter()
+            .find(|(p, c, at)| p == prompt && (c.is_some() || at.elapsed() < self.retry))
     }
     pub fn busy(&self) -> bool {
         self.shared.lock().unwrap().worker
@@ -144,10 +153,11 @@ fn work(
         {
             let mut s = shared.lock().unwrap();
             s.running = None;
+            s.cache.retain(|(p, _, _)| *p != prompt);
             if s.cache.len() >= MAX_CACHED {
                 s.cache.pop_front();
             }
-            s.cache.push_back((prompt.clone(), commands));
+            s.cache.push_back((prompt.clone(), commands, Instant::now()));
         }
         if let Some(notify) = notify {
             notify(&Ai::key(&prompt));
@@ -360,5 +370,29 @@ mod tests {
         assert!(!ai.pending("ab") && ai.pending("a"));
         assert_eq!(ai.get("ab").unwrap().unwrap()[0].command, "echo ab");
         assert_eq!(calls.lock().unwrap().len(), 1, "served from the cache");
+    }
+    #[test]
+    fn failure_is_retried_after_the_delay() {
+        let (tx, rx) = mpsc::channel();
+        let calls = Arc::new(Mutex::new(0));
+        let c = calls.clone();
+        let mut ai = Ai::with_backend(move |_| {
+            let mut n = c.lock().unwrap();
+            *n += 1;
+            (*n > 1).then(|| r#"{"commands":[{"command":"ls","explanation":"x"}]}"#.into())
+        });
+        ai.on_update(move |k| tx.send(k.clone()).unwrap());
+        assert!(ai.get("p").is_none());
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(ai.get("p"), Some(None), "failure cached within the retry window");
+        assert!(!ai.pending("p"));
+        assert_eq!(*calls.lock().unwrap(), 1);
+        ai.retry = Duration::ZERO;
+        assert!(ai.pending("p"));
+        assert!(ai.get("p").is_none(), "an expired failure schedules a new run");
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(ai.get("p").unwrap().unwrap()[0].command, "ls");
+        assert_eq!(*calls.lock().unwrap(), 2);
+        assert_eq!(ai.shared.lock().unwrap().cache.len(), 1, "replaced, not duplicated");
     }
 }
