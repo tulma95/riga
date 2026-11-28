@@ -26,6 +26,8 @@ unsafe extern "C" {
     fn getuid() -> u32;
     fn setsockopt(fd: i32, level: i32, name: i32, value: *const std::ffi::c_void, len: u32) -> i32;
     fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+    #[link_name = "send"]
+    fn sock_send(fd: i32, buf: *const std::ffi::c_void, len: usize, flags: i32) -> isize;
     fn signal(sig: i32, handler: usize) -> usize;
 }
 fn socket_path() -> PathBuf {
@@ -33,9 +35,9 @@ fn socket_path() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(format!("/tmp/riga-{}/socket", unsafe { getuid() })))
 }
-fn nonblock(fd: i32) -> io::Result<()> {
+fn sndbuf(fd: i32) {
+    let size: i32 = 262144;
     unsafe {
-        let size: i32 = 262144;
         let _ = setsockopt(
             fd,
             0xffff,
@@ -43,6 +45,11 @@ fn nonblock(fd: i32) -> io::Result<()> {
             &size as *const _ as *const std::ffi::c_void,
             4,
         );
+    }
+}
+fn nonblock(fd: i32) -> io::Result<()> {
+    sndbuf(fd);
+    unsafe {
         let flags = fcntl(fd, 3);
         if flags < 0 || fcntl(fd, 4, flags | 4) < 0 {
             Err(io::Error::last_os_error())
@@ -209,10 +216,9 @@ fn start_listener(listener: UnixListener, tx: mpsc::SyncSender<Event>) {
             let Ok(writer) = stream.try_clone() else {
                 continue;
             };
-            if nonblock(writer.as_raw_fd()).is_err() {
-                continue;
-            }
-            // Reader uses nonblocking socket too; bounded incremental frames prevent a client allocating unbounded memory.
+            sndbuf(writer.as_raw_fd());
+            // The socket stays blocking for the reader; daemon writes use MSG_DONTWAIT.
+            // Bounded incremental frames prevent a client allocating unbounded memory.
             if tx.send(Event::Connect(id, writer)).is_err() {
                 break;
             }
@@ -242,9 +248,6 @@ fn start_listener(listener: UnixListener, tx: mpsc::SyncSender<Event>) {
                                 frame.clear();
                             }
                         }
-                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(5));
-                        }
                         Err(_) => break,
                     }
                     if frame.len() > 65536 {
@@ -258,11 +261,10 @@ fn start_listener(listener: UnixListener, tx: mpsc::SyncSender<Event>) {
 }
 fn send(clients: &mut HashMap<u64, UnixStream>, id: u64, line: String) {
     if let Some(stream) = clients.get_mut(&id) {
-        match stream.write(line.as_bytes()) {
-            Ok(n) if n == line.len() => {}
-            _ => {
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-            }
+        // MSG_DONTWAIT (0x80): never block the main thread; a full buffer disconnects.
+        let n = unsafe { sock_send(stream.as_raw_fd(), line.as_ptr().cast(), line.len(), 0x80) };
+        if n != line.len() as isize {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
         }
     }
 }
