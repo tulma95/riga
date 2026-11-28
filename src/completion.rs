@@ -657,6 +657,22 @@ impl Engine {
                     ));
                 }
             }
+            // Names only: no spec and no arguments. A PATH executable or `cd` of the same name keeps
+            // its row; an alias and a function of one name meet in the final dedup.
+            let shell = &state.names;
+            for (names, kind, description) in [
+                (&shell.aliases, "alias", "Shell alias"),
+                (&shell.functions, "function", "Shell function"),
+            ] {
+                for name in names {
+                    if name.starts_with(&c.prefix)
+                        && name != "cd"
+                        && self.executables.binary_search(name).is_err()
+                    {
+                        out.push(suggestion(name, kind, description.into(), quote_word(name)));
+                    }
+                }
+            }
             if "cd".starts_with(&c.prefix) {
                 out.push(suggestion(
                     "cd",
@@ -979,6 +995,7 @@ pub fn spec_test_failures(spec: &Spec, label: &str) -> Vec<String> {
                 cwd: cwd.clone(),
                 buffer: test.buffer.clone(),
                 path: String::new(),
+                names: Default::default(),
             })
             .into_iter()
             .map(|s| s.label)
@@ -1007,6 +1024,7 @@ mod tests {
             cwd: cwd.into(),
             buffer: buffer.into(),
             path: String::new(),
+            names: Default::default(),
         })
     }
     fn flags(buffer: &str) -> Vec<String> {
@@ -1077,6 +1095,7 @@ command t "Test tool"
             cwd: cwd.into(),
             buffer: buffer.into(),
             path: String::new(),
+            names: Default::default(),
         };
         engine
             .complete(&state)
@@ -1118,6 +1137,7 @@ command t "Test tool"
             cwd: "/nonexistent".into(),
             buffer: "t sub --mode=s".into(),
             path: String::new(),
+            names: Default::default(),
         };
         let suggestion = &engine.complete(&state)[0];
         assert_eq!(
@@ -1235,6 +1255,7 @@ command t "Test tool"
             cwd: root.join("proj"),
             buffer: buffer.into(),
             path: bin.to_string_lossy().into_owned(),
+            names: Default::default(),
         };
         let waiting = engine.complete(&state);
         assert_eq!(
@@ -1307,6 +1328,7 @@ command t "Test tool"
                 cwd: root.clone(),
                 buffer: buffer.into(),
                 path: bin.to_string_lossy().into_owned(),
+                names: Default::default(),
             };
             engine.scanned = Instant::now() - Duration::from_secs(60);
             engine
@@ -1769,6 +1791,7 @@ command o open "Open tool"
             cwd: "/nonexistent-riga-test-directory".into(),
             buffer: buffer.into(),
             path: path.into(),
+            names: Default::default(),
         }
     }
     /// Complete `buffer`, letting background reads of the CLI data finish in between.
@@ -2066,6 +2089,7 @@ command o open "Open tool"
             cwd: root.clone(),
             buffer: buffer.into(),
             path: String::new(),
+            names: Default::default(),
         });
         let suggestion = &suggestions[0];
         assert_eq!(suggestion.insert, "--file='世界 write.txt'");
@@ -2224,6 +2248,7 @@ command o open "Open tool"
             cwd: root.clone(),
             buffer: "link".into(),
             path: ".".into(),
+            names: Default::default(),
         };
         assert!(
             engine
@@ -2231,6 +2256,52 @@ command o open "Open tool"
                 .iter()
                 .any(|s| s.label == "linked-tool")
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn shell_names_complete_as_commands_without_duplicates_or_specs() {
+        let root = std::env::temp_dir().join(format!("riga-names-test-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("ls"), "#!/bin/sh\n").unwrap();
+        fs::set_permissions(root.join("ls"), fs::Permissions::from_mode(0o755)).unwrap();
+        let mut engine = spec_engine(&root);
+        engine.installed_only = true;
+        let names = Arc::new(crate::protocol::ShellNames {
+            aliases: vec!["claude-review".into(), "ls".into(), "t".into(), "cd".into()],
+            functions: vec!["claude-review".into(), "claude-fn".into()],
+        });
+        let mut complete = |buffer: &str| {
+            engine.complete(&State {
+                cursor: buffer.chars().count(),
+                cwd: root.clone(),
+                buffer: buffer.into(),
+                path: root.to_string_lossy().into_owned(),
+                names: names.clone(),
+                ..State::default()
+            })
+        };
+        let rows: Vec<_> = complete("claude-")
+            .into_iter()
+            .map(|s| (s.label, s.kind, s.insert))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("claude-fn".into(), "function", "claude-fn".into()),
+                ("claude-review".into(), "alias", "claude-review".into()),
+            ]
+        );
+        // `ls` stays one PATH row; `cd` stays the builtin row.
+        let ls: Vec<_> = complete("l").into_iter().map(|s| s.kind).collect();
+        assert_eq!(ls, ["executable"]);
+        let cd: Vec<_> = complete("c")
+            .into_iter()
+            .filter(|s| s.label == "cd")
+            .collect();
+        assert_eq!((cd.len(), cd[0].kind), (1, "command"));
+        // An alias named like a spec command does not activate that spec.
+        assert!(complete("t sub -m ").iter().all(|s| s.kind != "value"));
+        assert!(complete("t sub --m").is_empty());
         fs::remove_dir_all(root).unwrap();
     }
     #[test]
@@ -2246,6 +2317,7 @@ command o open "Open tool"
             cwd: root.clone(),
             buffer: "cd h".into(),
             path: String::new(),
+            names: Default::default(),
         };
         let v = e.complete(&s);
         assert_eq!(v[0].insert, "'hello world/'");
@@ -2414,6 +2486,7 @@ command o open "Open tool"
             cwd: home.clone(),
             buffer: "rustup default ".into(),
             path: String::new(),
+            names: Default::default(),
         };
         let labels: Vec<_> = e.complete(&s).into_iter().map(|x| x.label).collect();
         assert!(labels.contains(&"nightly-x".into()) && labels.contains(&"stable".into()));
@@ -2444,6 +2517,7 @@ command o open "Open tool"
                     cwd: root.clone(),
                     buffer: buffer.into(),
                     path: prefix.join("bin").to_string_lossy().into_owned(),
+                    names: Default::default(),
                 })
                 .into_iter()
                 .filter(|s| s.kind != "flag")

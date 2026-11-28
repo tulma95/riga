@@ -98,6 +98,7 @@ mod tests {
             cwd: root.clone(),
             buffer: buffer.into(),
             path: root.to_string_lossy().into_owned(),
+            names: Default::default(),
         };
         assert!(engine.complete(&state).is_empty());
         assert!(engine.background_busy());

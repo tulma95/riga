@@ -4,7 +4,7 @@ Riga is an autocomplete popup for **zsh in iTerm2 on macOS**, written in Rust. A
 
 ## What it completes
 
-- Executables on your PATH, and files and directories (including `cd`).
+- Executables on your PATH, your shell's alias and function names, and files and directories (including `cd`).
 - Bundled completion specs for common CLI tools (see `data/specs/`): subcommands, flags, choices and descriptions.
 - Real names where a spec asks for them, such as branches, scripts, packages and contexts. Most are read from local files; a few come from read-only list commands run in the background. For `aws`, every service, operation and flag is read from the installed AWS CLI v2's own data files.
 - Type `# list listening ports` to get commands suggested by Apple's on-device model (see below).
@@ -76,7 +76,7 @@ Completion specs are bundled with Riga (`data/specs/*.riga`, compiled into the b
 
 - macOS, zsh and iTerm2 only. No tmux panes, remote sessions or other terminals.
 - The popup appears only when the caret position and active pane can be verified. Focus tracking polls, so there is a short delay after a change.
-- Aliases, shell functions, wrappers such as `sudo git` and complex shell syntax get no completion.
+- Alias and function names complete, but their arguments don't. Wrappers such as `sudo git` and complex shell syntax get no completion.
 - Specs cannot run code.
 - Value sources use default locations and ignore environment variables such as `$KUBECONFIG`.
 - Not yet verified: extra displays and mixed scaling, fullscreen, reverse search.

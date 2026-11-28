@@ -6,10 +6,11 @@
 zmodload zsh/net/socket || return 0
 zmodload zsh/system || return 0
 zmodload zsh/datetime || return 0
+zmodload zsh/parameter || return 0
 autoload -Uz add-zle-hook-widget
 
 typeset -g _RIGA_LOADED=1 _RIGA_FD='' _RIGA_RX='' _RIGA_BUFFER='' _RIGA_PWD=''
-typeset -g _RIGA_PATH='' _RIGA_ENCODED_PATH=''
+typeset -g _RIGA_PATH='' _RIGA_ENCODED_PATH='' _RIGA_NAMES=''
 typeset -g _RIGA_SESSION="${$}-${RANDOM}-${EPOCHREALTIME}"
 typeset -gi _RIGA_REV=0 _RIGA_CURSOR=-1 _RIGA_EDITING=0 _RIGA_VISIBLE=0
 # Set by next/prev; Return accepts only while a suggestion was picked this way.
@@ -50,7 +51,7 @@ _riga_disconnect() {
     zle -F "$_RIGA_FD" 2>/dev/null
     exec {_RIGA_FD}>&-
   fi
-  _RIGA_FD='' _RIGA_RX='' _RIGA_VISIBLE=0 _RIGA_PICKED=0
+  _RIGA_FD='' _RIGA_RX='' _RIGA_NAMES='' _RIGA_VISIBLE=0 _RIGA_PICKED=0
 }
 _riga_send() {
   emulate -L zsh
@@ -78,6 +79,25 @@ _riga_connect() {
   done
   _riga_send "$keys"
 }
+# Alias and function names complete as commands. Names only: values and bodies
+# may hold secrets. Skips `_` helpers and names that would need quoting, caps
+# each list, and sends only when the set changed (once per prompt at most).
+_riga_names() {
+  emulate -L zsh
+  local -a a f
+  local frame=N REPLY
+  a=(${(ok)aliases:#*[^[:alnum:]_@%+:,./-]*})
+  f=(${${(ok)functions:#_*}:#*[^[:alnum:]_@%+:,./-]*})
+  local LC_ALL=C
+  for REPLY in "${(j: :)a[1,1024]}" "${(j: :)f[1,1024]}"; do
+    _riga_encode "$REPLY"
+    # At most 16 KiB per list; a cut drops the partial last name.
+    (( ${#REPLY} <= 16384 )) || { REPLY=${REPLY[1,16385]}; REPLY=${REPLY%${REPLY##* }}; }
+    frame+=$'\t'$REPLY
+  done
+  [[ $frame == $_RIGA_NAMES ]] || { _riga_send "$frame" && _RIGA_NAMES=$frame; }
+  return 0
+}
 _riga_publish() {
   emulate -L zsh
   (( _RIGA_EDITING )) && [[ -n $_RIGA_FD ]] || return 0
@@ -98,7 +118,7 @@ _riga_publish() {
 }
 _riga_line_init() {
   _RIGA_EDITING=1 _RIGA_CURSOR=-1 _RIGA_VISIBLE=0 _RIGA_PICKED=0
-  _riga_connect && _riga_publish
+  _riga_connect && { _riga_names; _riga_publish; }
   return 0
 }
 _riga_line_finish() {

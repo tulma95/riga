@@ -6,6 +6,7 @@ Shell → daemon:
 
 - `S SESSION PANE REV CURSOR CWD BUFFER PATH` starts/updates a live edit. CWD, BUFFER and PATH are escaped. PANE is `ITERM_SESSION_ID`; SESSION is unique to the shell process. PATH is captured from that shell, not the daemon environment.
 - `K NEXT PREV ACCEPT DISMISS` reports the connection's key bindings in escaped zsh `bindkey` notation, each at most 16 characters. Sent once after connecting; the popup footer shows them. A connection that never sends it gets no key hints.
+- `N ALIASES FUNCTIONS` reports the shell's alias and function names, each field an escaped, space-separated list. Names only, never alias values or function bodies. The shell sends it at a prompt, before that prompt's first `S`, only when the names changed since the last `N` on this connection (and again after reconnecting). The daemon keeps names that are plain words needing no quoting and under 256 bytes, at most 1,024 per list, and drops the rest. They replace the connection's previous names, apply to its states from then on as first-word candidates only, and are forgotten on disconnect. No reply.
 - `E SESSION REV` ends an edit and hides all its suggestions.
 - `A SESSION REV next|prev|accept|dismiss` operates on current suggestions only after a fresh native focus/pane/geometry check.
 

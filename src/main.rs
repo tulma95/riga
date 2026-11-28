@@ -293,6 +293,7 @@ fn serve() -> io::Result<()> {
     let mut clients = HashMap::new();
     let mut sessions: HashMap<String, Session> = HashMap::new();
     let mut hints: HashMap<u64, String> = HashMap::new();
+    let mut names: HashMap<u64, Arc<protocol::ShellNames>> = HashMap::new();
     let mut last_probe = Instant::now() - Duration::from_secs(1);
     let mut geometry = None;
     eprintln!(
@@ -317,6 +318,7 @@ fn serve() -> io::Result<()> {
                 Event::Disconnect(id) => {
                     clients.remove(&id);
                     hints.remove(&id);
+                    names.remove(&id);
                     let mut jobs = pending.0.lock().unwrap();
                     for (key, s) in &sessions {
                         if s.connection == id {
@@ -326,7 +328,8 @@ fn serve() -> io::Result<()> {
                     }
                     sessions.retain(|_, s| s.connection != id);
                 }
-                Event::Message(id, Message::State(state)) => {
+                Event::Message(id, Message::State(mut state)) => {
+                    state.names = names.get(&id).cloned().unwrap_or_default();
                     if sessions.len() >= 128 && !sessions.contains_key(&state.session) {
                         continue;
                     }
@@ -347,6 +350,10 @@ fn serve() -> io::Result<()> {
                 }
                 Event::Message(id, Message::Keys(keys)) => {
                     hints.insert(id, macos::key_hints(&keys));
+                }
+                // Applies to this connection's next state; the shell sends it before one.
+                Event::Message(id, Message::Names(shell_names)) => {
+                    names.insert(id, Arc::new(shell_names));
                 }
                 Event::Message(id, Message::End(key, revision)) => {
                     if let Some(s) = sessions.get_mut(&key)
@@ -524,6 +531,7 @@ fn complete(args: &[String]) -> io::Result<()> {
         cwd,
         buffer: buffer.clone(),
         path: env::var("PATH").unwrap_or_default(),
+        names: Default::default(),
     };
     let mut engine = Engine::default();
     let (tx, rx) = mpsc::channel();
@@ -631,6 +639,7 @@ mod tests {
             cwd: PathBuf::new(),
             buffer: String::new(),
             path: String::new(),
+            names: Default::default(),
         }
     }
     fn key(n: &str) -> BgKey {

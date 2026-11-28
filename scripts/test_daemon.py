@@ -61,6 +61,11 @@ def main():
                 client.connect(str(endpoint))
                 clients.append(client)
             first, second = clients
+            # Alias/function names get no reply; malformed ones are ignored without dropping the connection.
+            first.sendall(b"N\tll claude-review 'bad'\triga_fn\n")
+            first.sendall(b"N\t%zz\t\n")
+            first.sendall(b"N\t" + b"x " * 30000 + b"\t\n")
+            quiet(first)
             # Fragmented stream frames must be reassembled before parsing.
             frame = state("one", 2)
             first.sendall(frame[:9])
@@ -107,7 +112,7 @@ def main():
             daemon.terminate()
             out, err = daemon.communicate(timeout=5)
             assert b"git st" not in out + err, "command buffer leaked into logs"
-        print("PASS real daemon: private socket, fragmented frames, revisions, session ownership, end/disconnect, fail-closed acceptance, duplicate startup, no buffer logs")
+        print("PASS real daemon: private socket, fragmented frames, revisions, shell names, session ownership, end/disconnect, fail-closed acceptance, duplicate startup, no buffer logs")
 
 
 if __name__ == "__main__":

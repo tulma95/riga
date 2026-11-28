@@ -123,8 +123,15 @@ def check_zle(tmp):
 
     try:
         drain(0.15)
-        send("PS1='TEST> '; _riga_test_path() { PATH=\"/tmp/riga path%:$PATH\"; }; zle -N _riga_test_path; bindkey '^Xp' _riga_test_path; source " + shlex.quote(str(ROOT / "shell/riga.zsh")) + "\n")
+        send("PS1='TEST> '; _riga_test_path() { PATH=\"/tmp/riga path%:$PATH\"; }; zle -N _riga_test_path; bindkey '^Xp' _riga_test_path; alias claude-review='claude --token alias-secret' 'bad name'=x; riga_test_fn() { : function-secret; }; source " + shlex.quote(str(ROOT / "shell/riga.zsh")) + "\n")
         assert expect("K") == ["K", "^N", "^P", "^I", "^G"]
+        # Alias and function names, never their values or bodies, come before the first state.
+        names = expect("N")
+        assert len(names) == 3 and "secret" not in "\t".join(names), names
+        aliases, functions = decode(names[1]).split(" "), decode(names[2]).split(" ")
+        assert "claude-review" in aliases and "bad" not in aliases, aliases
+        assert "riga_test_fn" in functions and "riga-unload" in functions, functions
+        assert not any(f.startswith("_") for f in functions), functions
         initial = state("")
         assert initial[2] == "w0t0p0:test-pane"
         assert len(initial) == 8 and decode(initial[7])
@@ -133,6 +140,15 @@ def check_zle(tmp):
         assert decode(path_change[7]) == "/tmp/riga path%:" + decode(initial[7])
         assert "%25" in path_change[7]
         assert int(path_change[3]) > int(initial[3])
+        # A new alias is sent at the next prompt; an unchanged set is not resent.
+        send("alias riga-new-alias=true\n")
+        expect("E")
+        assert "riga-new-alias" in decode(expect("N")[1]).split(" ")
+        state("")
+        send("true\n")
+        expect("E")
+        while (fields := messages.get(timeout=4))[0] != "S":
+            assert fields[0] != "N", fields
         send("git ch")
         typed = state("git ch", 6)
         assert int(typed[3]) > int(initial[3])

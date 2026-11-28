@@ -86,6 +86,7 @@ mod tests {
             cwd: "/tmp".into(),
             buffer: "g".into(),
             path: String::new(),
+            names: Default::default(),
         }
     }
     #[test]
