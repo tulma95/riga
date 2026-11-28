@@ -1,8 +1,8 @@
 class Riga < Formula
   desc "Local zsh/iTerm2 autocomplete for macOS"
   homepage "https://github.com/tulma95/riga"
-  url "https://github.com/tulma95/riga/archive/refs/tags/v0.1.1.tar.gz"
-  sha256 "7619feb1b6d2b03a9c67e87102b86848220e30a8da4f9500138844f53c5ae936"
+  url "https://github.com/tulma95/riga/archive/refs/tags/v0.1.2.tar.gz"
+  sha256 "54aafce4f434699da1b13f7b262161b645490130c20bbfb7e72d7c252a414922"
   license "MIT"
   head "https://github.com/tulma95/riga.git", branch: "main"
 
