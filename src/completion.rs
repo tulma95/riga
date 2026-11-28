@@ -163,7 +163,7 @@ pub fn quote_word(s: &str) -> String {
         format!("'{}'", s.replace('\'', "'\\''"))
     }
 }
-const BUNDLED_SPECS: [(&str, &str); 18] = [
+const BUNDLED_SPECS: [(&str, &str); 19] = [
     (
         "data/specs/git.riga",
         include_str!("../data/specs/git.riga"),
@@ -217,6 +217,10 @@ const BUNDLED_SPECS: [(&str, &str); 18] = [
         include_str!("../data/specs/tmux.riga"),
     ),
     ("data/specs/uv.riga", include_str!("../data/specs/uv.riga")),
+    (
+        "data/specs/claude.riga",
+        include_str!("../data/specs/claude.riga"),
+    ),
     (
         "data/specs/terraform.riga",
         include_str!("../data/specs/terraform.riga"),
@@ -1051,7 +1055,7 @@ mod tests {
             assert!(spec.tests.len() >= 10, "{label}");
             assert_eq!(spec_test_failures(&spec, label), Vec::<String>::new());
         }
-        assert_eq!(Engine::new(String::new(), "/".into()).specs.len(), 18);
+        assert_eq!(Engine::new(String::new(), "/".into()).specs.len(), 19);
     }
     const TEST_SPEC: &str = r#"
 command t "Test tool"
