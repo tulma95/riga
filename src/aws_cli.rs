@@ -11,7 +11,6 @@ use crate::{
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Instant, SystemTime},
@@ -734,12 +733,7 @@ pub fn locate(path: &str) -> Option<PathBuf> {
 }
 /// The data directory and the real `aws` executable it was found from.
 fn resolve(path: &str) -> Option<(PathBuf, PathBuf)> {
-    let exe = std::env::split_paths(path)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("aws"))
-        .find(|exe| {
-            fs::metadata(exe).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })?;
+    let exe = crate::background::resolve(path, "aws")?;
     // Symlinks lead from /usr/local/bin or the Homebrew bin to the versioned install.
     let real = fs::canonicalize(exe).ok()?;
     let data = real.ancestors().skip(1).take(6).find_map(data_in)?;
@@ -992,6 +986,7 @@ fn merge(root: &Spec, service: &Service) -> Option<Spec> {
 /// to `.../dist/aws`, next to `dist/awscli/botocore/data` with tiny models.
 #[cfg(test)]
 pub(crate) fn fake_install(tag: &str) -> (PathBuf, String) {
+    use std::os::unix::fs::PermissionsExt;
     let root = std::env::temp_dir().join(format!("riga-awscli-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let dist = root.join("aws-cli/v2/2.0.0/dist");

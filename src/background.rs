@@ -188,7 +188,7 @@ impl Runs {
     }
 }
 /// First executable named `program` in the shell's PATH (absolute entries only).
-fn resolve(path: &str, program: &str) -> Option<PathBuf> {
+pub(crate) fn resolve(path: &str, program: &str) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     std::env::split_paths(path)
         .filter(|d| d.is_absolute())
